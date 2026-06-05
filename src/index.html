@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="utf-8">
+  
+  <link href="https://cdn.jsdelivr.net/npm/@mdi/font@7.x/css/materialdesignicons.min.css" rel="stylesheet">
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            primary: 'var(--primary-color, #0078D7)',
+            'win-dark': '#202020',
+            'win-light': '#f3f3f3'
+          }
+        }
+      }
+    }
+  </script>
+
+  <style type="text/tailwindcss">
+    @layer base {
+      html, body { @apply h-full overflow-hidden bg-win-light dark:bg-win-dark; }
+    }
+    
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { @apply bg-gray-300 dark:bg-gray-600 rounded; }
+    ::-webkit-scrollbar-thumb:hover { @apply bg-gray-400 dark:bg-gray-500; }
+
+    /* GitHub-style Markdown Rendering */
+    .markdown-body {
+      @apply font-sans text-[15px] leading-relaxed p-6 text-gray-900 dark:text-gray-100;
+    }
+    .markdown-body h1, .markdown-body h2 {
+      @apply border-b border-gray-300 dark:border-gray-700 pb-2 mt-6 mb-4 font-semibold text-2xl;
+    }
+    .markdown-body h2 { @apply text-xl; }
+    .markdown-body pre {
+      @apply bg-[#1e1e1e] text-[#d4d4d4] p-4 rounded-md overflow-auto my-4 text-sm;
+    }
+    .markdown-body code {
+      @apply bg-gray-200 dark:bg-gray-700 px-1.5 py-0.5 rounded font-mono text-sm;
+    }
+    .markdown-body pre code { @apply bg-transparent p-0; }
+    /* FIX: Removed bg-primary/5, using standard Tailwind opacity colors instead */
+    .markdown-body blockquote {
+      @apply border-l-4 border-primary pl-4 py-1 my-4 text-gray-600 dark:text-gray-400 bg-black/5 dark:bg-white/5;
+    }
+    .markdown-body a { @apply text-primary hover:underline; }
+    .markdown-body ul { @apply list-disc list-inside my-4; }
+    .markdown-body ol { @apply list-decimal list-inside my-4; }
+    .markdown-body table { @apply w-full border-collapse my-4; }
+    .markdown-body th, .markdown-body td { @apply border border-gray-300 dark:border-gray-600 px-3 py-2; }
+    .markdown-body th { @apply bg-gray-100 dark:bg-gray-800 font-semibold; }
+  </style>
+</head>
+<body class="p-4" :style="cssVars">
+  <div id="app" class="h-full border border-black/10 dark:border-white/10 rounded-lg shadow-xl flex flex-col overflow-hidden bg-white dark:bg-[#2d2d2d] text-gray-800 dark:text-gray-200 transition-colors duration-200">
+    
+    <div class="h-8 bg-gray-800 dark:bg-gray-950 text-white flex items-center px-3 text-xs shrink-0 select-none">
+      <i class="mdi mdi-note-edit-outline mr-2 text-sm"></i>
+      <span>notepad.md</span>
+      <div class="flex-grow"></div>
+      <span v-if="store.isSaving" class="text-gray-400 mr-4 italic">Auto-saving...</span>
+    </div>
+
+    <nav class="h-10 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-[#333] flex items-center px-2 shrink-0 select-none">
+      
+      <button 
+        @click="store.sidebarCollapsed = !store.sidebarCollapsed" 
+        class="w-8 h-8 flex items-center justify-center mr-1 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors" 
+        :class="{'bg-gray-200 dark:bg-gray-700 text-primary': !store.sidebarCollapsed}"
+        :title="sidebarTitle"
+      >
+        <i class="mdi text-lg" :class="store.sidebarCollapsed ? 'mdi-menu' : 'mdi-menu-open'"></i>
+      </button>
+
+      <div class="relative">
+        <button @click.stop="toggleMenu('file')" class="px-3 py-1 text-sm hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors" :class="{'bg-gray-200 dark:bg-gray-700': activeMenu === 'file'}">File</button>
+        <div v-show="activeMenu === 'file'" class="absolute top-full left-0 mt-1 w-48 bg-white dark:bg-[#252526] border border-gray-200 dark:border-gray-600 shadow-lg rounded py-1 z-50 text-sm">
+          <a @click="store.createNewNote(); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-file-outline mr-2 text-gray-400"></i> New <span class="ml-auto text-xs text-gray-400">Alt+N</span></a>
+          <a @click="store.saveNote(false); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-content-save mr-2 text-gray-400"></i> Save Now <span class="ml-auto text-xs text-gray-400">Ctrl+S</span></a>
+          <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+          <a @click="store.triggerImport(); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-folder-upload-outline mr-2 text-gray-400"></i> Import .md</a>
+          <a @click="store.exportFile('md'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-export mr-2 text-gray-400"></i> Export .md</a>
+          <a @click="store.exportFile('html'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-language-html5 mr-2 text-gray-400"></i> Export .html</a>
+          <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+          <a @click="store.deleteNote(); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-red-50 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 cursor-pointer"><i class="mdi mdi-trash-can-outline mr-2 text-red-500"></i> Delete</a>
+        </div>
+      </div>
+
+      <div class="relative">
+        <button @click.stop="toggleMenu('edit')" class="px-3 py-1 text-sm hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors" :class="{'bg-gray-200 dark:bg-gray-700': activeMenu === 'edit'}">Edit</button>
+        <div v-show="activeMenu === 'edit'" class="absolute top-full left-0 mt-1 w-48 bg-white dark:bg-[#252526] border border-gray-200 dark:border-gray-600 shadow-lg rounded py-1 z-50 text-sm">
+          <a @click="performUndo(); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer" :class="{'opacity-50 pointer-events-none': undoStack.length === 0}"><i class="mdi mdi-undo mr-2 text-gray-400"></i> Undo <span class="ml-auto text-xs text-gray-400">Ctrl+Z</span></a>
+          <a @click="performRedo(); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer" :class="{'opacity-50 pointer-events-none': redoStack.length === 0}"><i class="mdi mdi-redo mr-2 text-gray-400"></i> Redo <span class="ml-auto text-xs text-gray-400">Ctrl+Y</span></a>
+          <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+          <a @click="insertMarkdown('bold'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer font-bold"><i class="mdi mdi-format-bold mr-2 text-gray-400"></i> Bold <span class="ml-auto text-xs text-gray-400">Ctrl+B</span></a>
+          <a @click="insertMarkdown('italic'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer italic"><i class="mdi mdi-format-italic mr-2 text-gray-400"></i> Italic <span class="ml-auto text-xs text-gray-400">Ctrl+I</span></a>
+          <a @click="insertMarkdown('strike'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer line-through"><i class="mdi mdi-format-strikethrough mr-2 text-gray-400"></i> Strikethrough</a>
+          <a @click="insertMarkdown('code'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer font-mono text-xs"><i class="mdi mdi-code-tags mr-2 text-gray-400"></i> Inline Code</a>
+        </div>
+      </div>
+
+      <div class="relative">
+        <button @click.stop="toggleMenu('insert')" class="px-3 py-1 text-sm hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors" :class="{'bg-gray-200 dark:bg-gray-700': activeMenu === 'insert'}">Insert</button>
+        <div v-show="activeMenu === 'insert'" class="absolute top-full left-0 mt-1 w-48 bg-white dark:bg-[#252526] border border-gray-200 dark:border-gray-600 shadow-lg rounded py-1 z-50 text-sm">
+          <a @click="insertMarkdown('h1'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-format-header-1 mr-2 text-gray-400"></i> Heading 1</a>
+          <a @click="insertMarkdown('h2'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-format-header-2 mr-2 text-gray-400"></i> Heading 2</a>
+          <a @click="insertMarkdown('h3'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-format-header-3 mr-2 text-gray-400"></i> Heading 3</a>
+          <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+          <a @click="insertMarkdown('link'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-link-variant mr-2 text-gray-400"></i> Link</a>
+          <a @click="insertMarkdown('image'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-image-outline mr-2 text-gray-400"></i> Image</a>
+          <a @click="insertMarkdown('table'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-table mr-2 text-gray-400"></i> Table</a>
+          <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+          <a @click="insertMarkdown('codeblock'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-text-box-code-outline mr-2 text-gray-400"></i> Code Block</a>
+          <a @click="insertMarkdown('blockquote'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-format-quote-close mr-2 text-gray-400"></i> Blockquote</a>
+          <a @click="insertMarkdown('hr'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-border-horizontal mr-2 text-gray-400"></i> Divider</a>
+          <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+          <a @click="insertMarkdown('ul'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-format-list-bulleted mr-2 text-gray-400"></i> Bullet List</a>
+          <a @click="insertMarkdown('ol'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-format-list-numbered mr-2 text-gray-400"></i> Numbered List</a>
+          <a @click="insertMarkdown('tasklist'); closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"><i class="mdi mdi-format-list-checks mr-2 text-gray-400"></i> Task List</a>
+        </div>
+      </div>
+
+      <div class="relative">
+        <button @click.stop="toggleMenu('view')" class="px-3 py-1 text-sm hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors" :class="{'bg-gray-200 dark:bg-gray-700': activeMenu === 'view'}">View</button>
+        <div v-show="activeMenu === 'view'" class="absolute top-full left-0 mt-1 w-48 bg-white dark:bg-[#252526] border border-gray-200 dark:border-gray-600 shadow-lg rounded py-1 z-50 text-sm">
+          <div class="px-3 py-1 text-xs font-semibold text-gray-500 uppercase tracking-wider">Layout</div>
+          <a @click="store.layoutMode = 'split'; closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer">
+            <i class="mdi mdi-view-split-vertical mr-2" :class="{'text-primary': store.layoutMode === 'split'}"></i> Split View
+          </a>
+          <a @click="store.layoutMode = 'editor'; closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer">
+            <i class="mdi mdi-code-tags mr-2" :class="{'text-primary': store.layoutMode === 'editor'}"></i> Editor Only
+          </a>
+          <a @click="store.layoutMode = 'preview'; closeMenu()" class="flex items-center px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer">
+            <i class="mdi mdi-eye-outline mr-2" :class="{'text-primary': store.layoutMode === 'preview'}"></i> Preview Only
+          </a>
+          <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+          <div class="px-3 py-1 text-xs font-semibold text-gray-500 uppercase tracking-wider">Theme</div>
+          <a @click="setTheme('light'); closeMenu()" class="block px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer">Light Mode</a>
+          <a @click="setTheme('dark'); closeMenu()" class="block px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer">Dark Mode</a>
+          <a @click="store.isCustomizingTheme = true; closeMenu()" class="block px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer text-primary">Custom Accent Color...</a>
+        </div>
+      </div>
+    </nav>
+
+    <input type="file" id="file-import" accept=".md,.txt" class="hidden" @change="store.handleFileImport">
+
+    <div class="flex flex-1 overflow-hidden">
+      
+      <aside 
+        class="border-r border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-[#2a2a2a] flex flex-col shrink-0 transition-all duration-300 ease-in-out overflow-hidden"
+        :class="store.sidebarCollapsed ? 'w-0 border-r-0' : 'w-56'"
+      >
+        <div class="w-56 flex flex-col h-full shrink-0">
+          <div class="px-4 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider border-b border-gray-200 dark:border-gray-700">My Files</div>
+          <div class="flex-1 overflow-y-auto p-2 space-y-1">
+            <div 
+              v-for="note in store.notes" 
+              :key="note.id"
+              @click="store.currentNote = { ...note }"
+              class="px-3 py-2 rounded text-sm cursor-pointer truncate transition-colors"
+              :class="store.currentNote.id === note.id ? 'bg-black/5 dark:bg-white/10 text-primary font-medium' : 'hover:bg-gray-200 dark:hover:bg-gray-700'"
+            >
+              <i class="mdi mdi-file-document-outline mr-1.5" :class="store.currentNote.id === note.id ? 'text-primary' : 'text-gray-400'"></i>
+              {{ note.title || 'Untitled' }}
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main class="flex-1 flex flex-col min-w-0 bg-white dark:bg-[#1e1e1e]">
+        
+        <div class="h-12 border-b border-gray-200 dark:border-gray-700 flex items-center px-4 shrink-0">
+          <input 
+            type="text" 
+            v-model="store.currentNote.title" 
+            class="text-lg font-medium bg-transparent border-none outline-none w-full placeholder-gray-400"
+            placeholder="Filename..."
+          >
+        </div>
+
+        <div class="flex flex-1 overflow-hidden">
+          
+          <div v-show="store.layoutMode === 'split' || store.layoutMode === 'editor'" 
+               :class="{'w-1/2 border-r border-gray-200 dark:border-gray-700': store.layoutMode === 'split', 'w-full': store.layoutMode === 'editor'}" 
+               class="flex flex-col">
+            <!-- Toolbar -->
+            <div class="h-9 px-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50/80 dark:bg-[#252526] flex items-center gap-0.5 shrink-0 overflow-x-auto select-none">
+              <button @click="performUndo" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" :class="{'opacity-40 pointer-events-none': undoStack.length === 0}" title="Undo (Ctrl+Z)"><i class="mdi mdi-undo text-base"></i></button>
+              <button @click="performRedo" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" :class="{'opacity-40 pointer-events-none': redoStack.length === 0}" title="Redo (Ctrl+Y)"><i class="mdi mdi-redo text-base"></i></button>
+              
+              <div class="h-4 w-[1px] bg-gray-300 dark:bg-gray-600 mx-1"></div>
+              
+              <button @click="insertMarkdown('h1')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Heading 1"><i class="mdi mdi-format-header-1 text-base"></i></button>
+              <button @click="insertMarkdown('h2')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Heading 2"><i class="mdi mdi-format-header-2 text-base"></i></button>
+              <button @click="insertMarkdown('h3')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Heading 3"><i class="mdi mdi-format-header-3 text-base"></i></button>
+              
+              <div class="h-4 w-[1px] bg-gray-300 dark:bg-gray-600 mx-1"></div>
+              
+              <button @click="insertMarkdown('bold')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Bold (Ctrl+B)"><i class="mdi mdi-format-bold text-base"></i></button>
+              <button @click="insertMarkdown('italic')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Italic (Ctrl+I)"><i class="mdi mdi-format-italic text-base"></i></button>
+              <button @click="insertMarkdown('strike')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Strikethrough"><i class="mdi mdi-format-strikethrough text-base"></i></button>
+              <button @click="insertMarkdown('code')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Inline Code"><i class="mdi mdi-code-tags text-base"></i></button>
+              
+              <div class="h-4 w-[1px] bg-gray-300 dark:bg-gray-600 mx-1"></div>
+              
+              <button @click="insertMarkdown('ul')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Bullet List"><i class="mdi mdi-format-list-bulleted text-base"></i></button>
+              <button @click="insertMarkdown('ol')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Numbered List"><i class="mdi mdi-format-list-numbered text-base"></i></button>
+              <button @click="insertMarkdown('tasklist')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Task List"><i class="mdi mdi-format-list-checks text-base"></i></button>
+              
+              <div class="h-4 w-[1px] bg-gray-300 dark:bg-gray-600 mx-1"></div>
+              
+              <button @click="insertMarkdown('blockquote')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Blockquote"><i class="mdi mdi-format-quote-close text-base"></i></button>
+              <button @click="insertMarkdown('codeblock')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Code Block"><i class="mdi mdi-text-box-code-outline text-base"></i></button>
+              <button @click="insertMarkdown('hr')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Divider"><i class="mdi mdi-border-horizontal text-base"></i></button>
+              
+              <div class="h-4 w-[1px] bg-gray-300 dark:bg-gray-600 mx-1"></div>
+              
+              <button @click="insertMarkdown('link')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Insert Link"><i class="mdi mdi-link-variant text-base"></i></button>
+              <button @click="insertMarkdown('image')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Insert Image"><i class="mdi mdi-image-outline text-base"></i></button>
+              <button @click="insertMarkdown('table')" class="w-7 h-7 flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-primary dark:hover:text-primary rounded transition-colors" title="Insert Table"><i class="mdi mdi-table text-base"></i></button>
+            </div>
+            <textarea 
+              id="md-editor"
+              v-model="store.currentNote.content" 
+              class="flex-1 w-full p-4 resize-none bg-transparent outline-none font-mono text-sm leading-relaxed text-gray-800 dark:text-gray-300"
+              placeholder="Start typing your markdown here..."
+              @keydown="handleHtmlAutocomplete"
+            ></textarea>
+          </div>
+
+          <div v-show="store.layoutMode === 'split' || store.layoutMode === 'preview'" 
+               :class="{'w-1/2': store.layoutMode === 'split', 'w-full': store.layoutMode === 'preview'}" 
+               class="overflow-y-auto">
+            <div class="markdown-body h-full" v-html="renderedMarkdown"></div>
+          </div>
+          
+        </div>
+      </main>
+    </div>
+
+    <div v-if="store.isCustomizingTheme" class="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-2xl w-96 overflow-hidden border border-gray-200 dark:border-gray-700">
+        <div class="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-900">
+          <h3 class="font-medium text-gray-900 dark:text-white">Custom Accent Color</h3>
+          <button @click="store.isCustomizingTheme = false" class="text-gray-400 hover:text-gray-600"><i class="mdi mdi-close"></i></button>
+        </div>
+        <div class="p-4">
+          <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">Select a primary color for your active UI elements.</p>
+          <input type="color" v-model="store.customColorInput" class="w-full h-12 cursor-pointer rounded border-none p-0">
+        </div>
+        <div class="px-4 py-3 bg-gray-50 dark:bg-gray-900 text-right space-x-2">
+          <button @click="store.isCustomizingTheme = false" class="px-4 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors">Cancel</button>
+          <button @click="applyCustomColor" class="px-4 py-1.5 text-sm bg-blue-600 text-white hover:bg-blue-700 rounded transition-colors" :style="{ backgroundColor: store.customColorInput }">Apply</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/vue@3.4.19/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vue-demi@0.14.7/lib/index.iife.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pinia@2.1.7/dist/pinia.iife.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+  <script>
+    const { createApp, ref, computed, watch, onMounted, onUnmounted } = Vue;
+    const { createPinia, defineStore } = Pinia;
+
+    const useNoteStore = defineStore('notes', () => {
+      const notes = ref([]);
+      const currentNote = ref({ id: '', title: '', content: '' });
+      const layoutMode = ref('split'); 
+      const isSaving = ref(false);
+      const isCustomizingTheme = ref(false);
+      const customColorInput = ref('#0078D7');
+      const activePrimaryColor = ref('#0078D7');
+      const sidebarCollapsed = ref(localStorage.getItem('notepad_sidebar_collapsed') === 'true');
+
+      watch(sidebarCollapsed, (newVal) => {
+        localStorage.setItem('notepad_sidebar_collapsed', newVal);
+      });
+
+      let saveTimeout = null;
+      
+      const triggerAutoSave = () => {
+        if (saveTimeout) clearTimeout(saveTimeout);
+        saveTimeout = setTimeout(() => {
+          saveNote(true);
+          saveTimeout = null;
+        }, 1500);
+      };
+
+      watch(() => currentNote.value.content, (newVal, oldVal) => {
+        if (!currentNote.value.id || newVal === oldVal) return;
+        triggerAutoSave();
+      });
+
+      watch(() => currentNote.value.title, (newVal, oldVal) => {
+        if (!currentNote.value.id || newVal === oldVal) return;
+        triggerAutoSave();
+      });
+
+      function fetchNotes(silent = false) {
+        if (typeof google !== 'undefined' && google.script) {
+          google.script.run
+            .withSuccessHandler((data) => {
+              notes.value = data;
+              if (data.length > 0) {
+                const currentId = currentNote.value.id;
+                const serverNote = data.find(n => n.id === currentId);
+                
+                if (serverNote) {
+                  // Only merge server content if the server note is newer AND the user is not actively typing/saving
+                  const localUpdate = new Date(currentNote.value.updated_at || 0);
+                  const serverUpdate = new Date(serverNote.updated_at || 0);
+                  const isTyping = saveTimeout !== null;
+                  
+                  if (serverUpdate > localUpdate && !isTyping && !isSaving.value) {
+                    const textarea = document.getElementById('md-editor');
+                    const start = textarea ? textarea.selectionStart : 0;
+                    const end = textarea ? textarea.selectionEnd : 0;
+                    const isFocused = document.activeElement === textarea;
+                    
+                    currentNote.value.content = serverNote.content;
+                    currentNote.value.title = serverNote.title;
+                    currentNote.value.updated_at = serverNote.updated_at;
+                    
+                    if (isFocused && textarea) {
+                      Vue.nextTick(() => {
+                        textarea.setSelectionRange(start, end);
+                      });
+                    }
+                  }
+                } else if (!currentId && !silent) {
+                  currentNote.value = { ...data[0] };
+                }
+              } else {
+                if (!silent) createNewNote();
+              }
+            })
+            .getNotes();
+        } else {
+          notes.value = [{ id: '1', title: 'Local Test', content: '# Hello Tailwind', updated_at: new Date().toISOString() }];
+          if (!currentNote.value.id && !silent) {
+            currentNote.value = { ...notes.value[0] };
+          }
+        }
+      }
+
+      function saveNote(silent = false) {
+        if (!currentNote.value.title.trim()) return;
+        if (!silent) isSaving.value = true;
+        
+        if (typeof google !== 'undefined' && google.script) {
+          google.script.run
+            .withSuccessHandler((saved) => {
+              const idx = notes.value.findIndex(n => n.id === saved.id);
+              if (idx !== -1) notes.value[idx] = saved;
+              else notes.value.unshift(saved);
+              
+              // Crucial fix: Update timestamps for silent saves as well so the next poll knows we are up to date!
+              if (currentNote.value.id === saved.id || !currentNote.value.id) {
+                currentNote.value.id = saved.id;
+                currentNote.value.updated_at = saved.updated_at;
+              }
+              
+              if(!silent) {
+                  currentNote.value = { ...saved };
+                  notes.value.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+                  isSaving.value = false;
+              }
+            }).saveNote(currentNote.value);
+        } else {
+           setTimeout(() => { isSaving.value = false; }, 500);
+        }
+      }
+
+      function deleteNote() {
+        if (!currentNote.value.id) return;
+        if (typeof google !== 'undefined' && google.script) {
+          google.script.run.withSuccessHandler(() => {
+            notes.value = notes.value.filter(n => n.id !== currentNote.value.id);
+            createNewNote();
+          }).deleteNote(currentNote.value.id);
+        }
+      }
+
+      function createNewNote() {
+        currentNote.value = { id: '', title: 'Untitled Note', content: '' };
+      }
+
+      function exportFile(type) {
+        const content = type === 'md' ? currentNote.value.content : '<html><body>' + marked.parse(currentNote.value.content) + '</body></html>';
+        const blob = new Blob([content], { type: type === 'md' ? 'text/markdown' : 'text/html' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = (currentNote.value.title || 'export') + '.' + type;
+        link.click();
+      }
+
+      function triggerImport() { document.getElementById('file-import').click(); }
+      function handleFileImport(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          currentNote.value = { id: '', title: file.name.replace('.md', ''), content: ev.target.result };
+          saveNote();
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      }
+
+      return {
+        notes, currentNote, layoutMode, isSaving, isCustomizingTheme, customColorInput, activePrimaryColor, sidebarCollapsed,
+        fetchNotes, saveNote, deleteNote, createNewNote, exportFile, triggerImport, handleFileImport
+      };
+    });
+
+    const App = {
+      setup() {
+        const store = useNoteStore();
+        const activeMenu = ref(null);
+        
+        const renderedMarkdown = computed(() => marked.parse(store.currentNote.content || ''));
+        const sidebarTitle = computed(() => store.sidebarCollapsed ? 'Show Sidebar (Ctrl+\\)' : 'Hide Sidebar (Ctrl+\\)' );
+        
+        const cssVars = computed(() => ({
+          '--primary-color': store.activePrimaryColor
+        }));
+
+        const toggleMenu = (menu) => { activeMenu.value = activeMenu.value === menu ? null : menu; };
+        const closeMenu = () => { activeMenu.value = null; };
+        const handleGlobalClick = () => { closeMenu(); };
+
+        const setTheme = (mode) => {
+          const html = document.documentElement;
+          if (mode === 'dark') html.classList.add('dark');
+          else html.classList.remove('dark');
+        };
+
+        const applyCustomColor = () => {
+          store.activePrimaryColor = store.customColorInput;
+          store.isCustomizingTheme = false;
+        };
+
+        // Undo/Redo History Stack
+        const undoStack = ref([]);
+        const redoStack = ref([]);
+        let isUndoRedoing = false;
+        let historyDebounce = null;
+
+        const saveHistoryState = () => {
+          const textarea = document.getElementById('md-editor');
+          if (!textarea) return;
+          
+          const currentState = {
+            content: store.currentNote.content || '',
+            cursorStart: textarea.selectionStart,
+            cursorEnd: textarea.selectionEnd
+          };
+          
+          if (undoStack.value.length > 0) {
+            const topState = undoStack.value[undoStack.value.length - 1];
+            if (topState.content === currentState.content) {
+              return;
+            }
+          }
+          
+          undoStack.value.push(currentState);
+          if (undoStack.value.length > 100) {
+            undoStack.value.shift();
+          }
+          redoStack.value = []; // Clear redo stack on new action
+        };
+
+        const performUndo = () => {
+          if (undoStack.value.length === 0) return;
+          const textarea = document.getElementById('md-editor');
+          if (!textarea) return;
+          
+          isUndoRedoing = true;
+          
+          const currentState = {
+            content: store.currentNote.content || '',
+            cursorStart: textarea.selectionStart,
+            cursorEnd: textarea.selectionEnd
+          };
+          redoStack.value.push(currentState);
+          
+          const previousState = undoStack.value.pop();
+          store.currentNote.content = previousState.content;
+          
+          Vue.nextTick(() => {
+            textarea.focus();
+            textarea.setSelectionRange(previousState.cursorStart, previousState.cursorEnd);
+            isUndoRedoing = false;
+          });
+        };
+
+        const performRedo = () => {
+          if (redoStack.value.length === 0) return;
+          const textarea = document.getElementById('md-editor');
+          if (!textarea) return;
+          
+          isUndoRedoing = true;
+          
+          const currentState = {
+            content: store.currentNote.content || '',
+            cursorStart: textarea.selectionStart,
+            cursorEnd: textarea.selectionEnd
+          };
+          undoStack.value.push(currentState);
+          
+          const nextState = redoStack.value.pop();
+          store.currentNote.content = nextState.content;
+          
+          Vue.nextTick(() => {
+            textarea.focus();
+            textarea.setSelectionRange(nextState.cursorStart, nextState.cursorEnd);
+            isUndoRedoing = false;
+          });
+        };
+
+        // Watchers for History snapshots
+        watch(() => store.currentNote.id, (newId, oldId) => {
+          if (newId === oldId) return;
+          undoStack.value = [];
+          redoStack.value = [];
+          Vue.nextTick(() => {
+            const textarea = document.getElementById('md-editor');
+            if (textarea) {
+              undoStack.value.push({
+                content: store.currentNote.content || '',
+                cursorStart: 0,
+                cursorEnd: 0
+              });
+            }
+          });
+        });
+
+        watch(() => store.currentNote.content, (newVal, oldVal) => {
+          if (isUndoRedoing) return;
+          
+          // Save state on word boundaries (spaces/newlines/paste/delete chunk)
+          const isWordBoundary = newVal && oldVal && (
+            Math.abs(newVal.length - oldVal.length) > 5 || 
+            newVal.slice(-1) === ' ' || 
+            newVal.slice(-1) === '\n'
+          );
+          
+          if (isWordBoundary) {
+            saveHistoryState();
+          } else {
+            if (historyDebounce) clearTimeout(historyDebounce);
+            historyDebounce = setTimeout(() => {
+              saveHistoryState();
+            }, 1000);
+          }
+        });
+
+        const insertMarkdown = (type) => {
+          const textarea = document.getElementById('md-editor');
+          if (!textarea) return;
+          saveHistoryState(); // Save state before edit
+          const start = textarea.selectionStart;
+          const end = textarea.selectionEnd;
+          const text = store.currentNote.content || '';
+          const selectedText = text.substring(start, end);
+          
+          let prefix = '';
+          let suffix = '';
+          let newContent = '';
+          let cursorOffset = 0;
+          let selectionLength = 0;
+          
+          switch (type) {
+            case 'bold':
+              prefix = '**';
+              suffix = '**';
+              newContent = prefix + (selectedText || 'bold text') + suffix;
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'bold text').length;
+              break;
+            case 'italic':
+              prefix = '*';
+              suffix = '*';
+              newContent = prefix + (selectedText || 'italic text') + suffix;
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'italic text').length;
+              break;
+            case 'strike':
+              prefix = '~~';
+              suffix = '~~';
+              newContent = prefix + (selectedText || 'strikethrough text') + suffix;
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'strikethrough text').length;
+              break;
+            case 'code':
+              prefix = '`';
+              suffix = '`';
+              newContent = prefix + (selectedText || 'code') + suffix;
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'code').length;
+              break;
+            case 'h1':
+              prefix = '\n# ';
+              newContent = prefix + (selectedText || 'Heading 1') + '\n';
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'Heading 1').length;
+              break;
+            case 'h2':
+              prefix = '\n## ';
+              newContent = prefix + (selectedText || 'Heading 2') + '\n';
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'Heading 2').length;
+              break;
+            case 'h3':
+              prefix = '\n### ';
+              newContent = prefix + (selectedText || 'Heading 3') + '\n';
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'Heading 3').length;
+              break;
+            case 'codeblock':
+              prefix = '\n```javascript\n';
+              suffix = '\n```\n';
+              newContent = prefix + (selectedText || '// code here') + suffix;
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || '// code here').length;
+              break;
+            case 'blockquote':
+              prefix = '\n> ';
+              newContent = prefix + (selectedText || 'Blockquote') + '\n';
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'Blockquote').length;
+              break;
+            case 'hr':
+              newContent = '\n\n---\n\n';
+              cursorOffset = newContent.length;
+              selectionLength = 0;
+              break;
+            case 'ul':
+              prefix = '\n- ';
+              newContent = prefix + (selectedText || 'List item') + '\n';
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'List item').length;
+              break;
+            case 'ol':
+              prefix = '\n1. ';
+              newContent = prefix + (selectedText || 'List item') + '\n';
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'List item').length;
+              break;
+            case 'tasklist':
+              prefix = '\n- [ ] ';
+              newContent = prefix + (selectedText || 'Task item') + '\n';
+              cursorOffset = prefix.length;
+              selectionLength = (selectedText || 'Task item').length;
+              break;
+            case 'link':
+              if (selectedText) {
+                newContent = '[' + selectedText + '](https://example.com)';
+                cursorOffset = selectedText.length + 3;
+                selectionLength = 19;
+              } else {
+                newContent = '[link text](https://example.com)';
+                cursorOffset = 12;
+                selectionLength = 19;
+              }
+              break;
+            case 'image':
+              if (selectedText) {
+                newContent = '![' + selectedText + '](https://example.com/image.png)';
+                cursorOffset = selectedText.length + 4;
+                selectionLength = 29;
+              } else {
+                newContent = '![image alt](https://example.com/image.png)';
+                cursorOffset = 13;
+                selectionLength = 29;
+              }
+              break;
+            case 'table':
+              newContent = '\n\n| Header 1 | Header 2 | Header 3 |\n| --- | --- | --- |\n| Cell 1 | Cell 2 | Cell 3 |\n| Cell 4 | Cell 5 | Cell 6 |\n\n';
+              cursorOffset = newContent.length;
+              selectionLength = 0;
+              break;
+          }
+          
+          store.currentNote.content = text.substring(0, start) + newContent + text.substring(end);
+          
+          Vue.nextTick(() => {
+            textarea.focus();
+            const newCursorStart = start + cursorOffset;
+            textarea.setSelectionRange(newCursorStart, newCursorStart + selectionLength);
+          });
+        };
+
+        const handleHtmlAutocomplete = (e) => {
+          if (e.key === '>') {
+            const textarea = e.target;
+            const textToCursor = store.currentNote.content.substring(0, textarea.selectionStart);
+            const match = textToCursor.match(/<([a-zA-Z0-9]+)[^>]*$/);
+            if (match && match[1] && !['img', 'br', 'hr', 'input', 'meta'].includes(match[1].toLowerCase())) {
+              e.preventDefault();
+              const insertText = '></' + match[1] + '>';
+              store.currentNote.content = textToCursor + insertText + store.currentNote.content.substring(textarea.selectionEnd);
+              Vue.nextTick(() => { textarea.selectionStart = textarea.selectionEnd = textToCursor.length + 1; });
+            }
+          }
+        };
+
+        const handleKeyDown = (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+            e.preventDefault();
+            store.sidebarCollapsed = !store.sidebarCollapsed;
+          }
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault();
+            store.saveNote(false);
+          }
+          if (e.altKey && e.key.toLowerCase() === 'n') {
+            e.preventDefault();
+            store.createNewNote();
+          }
+          
+          const textarea = document.getElementById('md-editor');
+          if (document.activeElement === textarea) {
+            // Undo: Ctrl + Z
+            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+              e.preventDefault();
+              performUndo();
+            }
+            // Redo: Ctrl + Y or Ctrl + Shift + Z
+            if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+              e.preventDefault();
+              performRedo();
+            }
+            
+            // Format shortcuts
+            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'b') {
+              e.preventDefault();
+              insertMarkdown('bold');
+            }
+            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'i') {
+              e.preventDefault();
+              insertMarkdown('italic');
+            }
+          }
+        };
+
+        let pollInterval = null;
+
+        onMounted(() => {
+          window.addEventListener('click', handleGlobalClick);
+          window.addEventListener('keydown', handleKeyDown);
+          store.fetchNotes();
+          pollInterval = setInterval(() => {
+            store.fetchNotes(true);
+          }, 10000);
+        });
+
+        onUnmounted(() => {
+          window.removeEventListener('click', handleGlobalClick);
+          window.removeEventListener('keydown', handleKeyDown);
+          if (pollInterval) {
+            clearInterval(pollInterval);
+          }
+        });
+
+        return { 
+          store, activeMenu, renderedMarkdown, cssVars, sidebarTitle,
+          undoStack, redoStack, performUndo, performRedo,
+          toggleMenu, closeMenu, setTheme, applyCustomColor, insertMarkdown, handleHtmlAutocomplete 
+        };
+      }
+    };
+
+    const app = createApp(App);
+    app.use(createPinia());
+    app.mount('#app');
+  </script>
+</body>
+</html>
